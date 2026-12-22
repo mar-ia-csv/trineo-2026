@@ -1,0 +1,43 @@
+name: Preparar saludos
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  voces:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preparar y comprobar los saludos fijos
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq espeak-ng lame mpg123
+          mkdir -p saludos
+          python3 - <<'PY'
+          import subprocess as sp, pathlib, urllib.parse, json
+          lines={'is':'Gleðileg jól','en':'Merry Christmas','pt':'Feliz Natal','es':'¡Feliz Navidad!','fr':'Joyeux Noël','mi':'Meri Kirihimete','fil':'Maligayang Pasko','ja':'メリークリスマス','ko':'메리 크리스마스','zh':'圣诞快乐','hi':'शुभ क्रिसमस','fa':'کریسمس مبارک','tr':'Mutlu Noeller','it':'Buon Natale','gl':'Bo Nadal!'}
+          for lang,phrase in lines.items():
+              path='saludos/'+lang+'.mp3'
+              tl={'mi':'id','fil':'tl','zh':'zh-CN'}.get(lang,lang)
+              url='https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl='+tl+'&q='+urllib.parse.quote(phrase)
+              def valid():
+                  return pathlib.Path(path).exists() and pathlib.Path(path).stat().st_size>2000 and sp.run(['mpg123','-q','-t',path]).returncode==0
+              if lang!='fa':
+                  sp.run(['curl','-fsSL','--max-time','8','-o',path,url])
+              engine='Google Translate'
+              if not valid():
+                  engine='eSpeak NG'
+                  voice={'mi':'id','fil':'en','zh':'cmn','ja':'ja'}.get(lang,lang)
+                  text={'fil':'mah lee guy ahng pahs koh','fa':'کِریسمَس مُبارَک'}.get(lang,phrase)
+                  proc=sp.run(['espeak-ng','-s','125','-v',voice,'-w','/tmp/saludo.wav',text])
+                  if proc.returncode: print('Falta',lang);continue
+                  sp.run(['lame','--silent','/tmp/saludo.wav',path],check=True)
+              if not valid(): raise RuntimeError(lang)
+              print('LISTO',lang,engine,pathlib.Path(path).stat().st_size)
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add saludos/*.mp3
+          git diff --cached --quiet || git commit -m 'Añadir audio verificado de los saludos fijos'
+          git push origin HEAD:main
